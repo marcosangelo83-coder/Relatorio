@@ -2,38 +2,33 @@
 
 ## 1.1 Índice
 
-1. [Estado atual](#2-estado-atual)
-2. [Direção arquitetural](#3-direção-arquitetural)
-3. [Limites entre camadas](#4-limites-entre-camadas)
-4. [Integrações futuras](#5-integrações-futuras)
-5. [Transição e riscos](#6-transição-e-riscos)
+1. [Aplicação web](#2-aplicação-web)
+2. [Persistência e acesso](#3-persistência-e-acesso)
+3. [Importação](#4-importação)
+4. [Limites da versão inicial](#5-limites-da-versão-inicial)
 
-## 2. Estado atual
+## 2. Aplicação web
 
-O protótipo é uma aplicação estática com `index.html` e `script.js`. O script controla estado global, manipula o DOM, carrega a primeira planilha de `demandas.xlsx` e gera arquivo XLSX no navegador. Tailwind, Font Awesome e XLSX são carregados por CDN. Não há servidor de aplicação, autenticação, autorização, camada de persistência, configuração de build ou testes no estado inspecionado.
+O painel inicial foi preservado em `legacy/`. A aplicação ativa usa Vite, HTML, CSS e JavaScript modular sem framework de interface. `src/app.js` coordena login e eventos; views separadas cuidam do shell, dashboard, cadastros e consulta pública. `src/config/datasets.js` separa os quatro formatos de planilha dos cadastros manuais de contratos e itens.
 
-## 3. Direção arquitetural
+Valores dos registros são apresentados com `textContent` e controles DOM; conteúdo de planilha não é interpolado como HTML. Estilos ficam em `src/styles/main.css`.
 
-A evolução seguirá módulos com fronteiras explícitas e dependências direcionadas para dentro: apresentação chama serviços/casos de uso; casos de uso dependem de contratos; infraestrutura implementa os contratos. As regras de negócio não devem depender de HTML, Firebase ou formatos externos.
+## 3. Persistência e acesso
 
-## 4. Limites entre camadas
+Firebase Authentication estabelece a sessão. Cloud Firestore mantém `demandas`, `orcamentos`, `unidades`, `usuarios`, `contratos`, `itensContrato`, `demandasPublicas`, `perfisAcesso` e `auditoria`. Credenciais e identificação do projeto são fornecidas pelo ambiente Vite; não há valores reais no repositório.
 
-1. **Apresentação:** telas, componentes, eventos e estilos; sem acesso direto a Firestore ou APIs externas.
-2. **Aplicação:** serviços e casos de uso que coordenam operações e autorização.
-3. **Domínio:** entidades, estados e regras puras, incluindo regras financeiras.
-4. **Infraestrutura:** repositórios, armazenamento, importação/exportação e adaptadores técnicos.
-5. **Integrações:** contratos internos e adaptadores isolados; respostas externas devem ser validadas e mapeadas antes de chegar ao domínio.
-6. **Backend:** Cloud Functions para operações privilegiadas e transacionais; as regras de segurança não podem depender somente da interface.
+Perfis ativos consultam todas as demandas; operações de escrita são permitidas a `ADMINISTRADOR` ou a usuários cujo `unidadesPermitidas` contenha o nome exato da unidade da demanda. As regras do Firestore aplicam a mesma validação da interface. A rota pública lê apenas a projeção restrita `demandasPublicas`, com leitura limitada a registros ativos. Criação, edição, desativação e restauração gravam eventos de auditoria; exclusões físicas são bloqueadas. O perfil inicial e as listas de unidades autorizadas devem ser provisionados por processo administrativo controlado.
 
-## 5. Integrações futuras
+## 4. Importação
 
-Integrações com SIAFI, Compras.gov.br e outros sistemas permanecem fora da implementação atual. Criar contratos internos e adaptadores simulados apenas quando a fase correspondente iniciar. Não presumir endpoints ou formatos oficiais; habilitação deve depender de configuração e autorização explícitas.
+O navegador lê XLSX escolhido pelo operador, valida nome, aba, número e ordem dos cabeçalhos, apresenta contagens antes de gravar e cria somente documentos ausentes. Linhas vazias são ignoradas; linhas parciais são preservadas. IDs de origem combinam cadastro e linha. Valores monetários são normalizados para centavos inteiros.
 
-## 6. Transição e riscos
+As planilhas não são incluídas no bundle. O cadastro de usuários importado permanece separado de `perfisAcesso` e não cria contas de autenticação.
 
-1. Manter o painel atual operável e migrar uma capacidade por vez.
-2. Criar CSS e JavaScript modulares sem alterar dados de origem durante a fase de organização.
-3. Substituir eventos inline e globais gradualmente, com testes de regressão.
-4. Tratar os valores interpolados em `innerHTML` como risco prioritário de renderização insegura.
-5. Resolver a divergência entre o cabeçalho de empenho esperado pelo código e o presente na planilha antes de alterar o comportamento.
-6. Detalhes da arquitetura proposta estão sujeitos à validação de requisitos e segurança antes da configuração Firebase.
+## 5. Limites da versão inicial
+
+1. O projeto Firebase ainda requer configuração e provisionamento pelo responsável.
+2. A hierarquia não é inferida automaticamente: a administração deve incluir em `unidadesPermitidas` a unidade do usuário e seus descendentes autorizados.
+3. O sistema não implementa alocações transacionais, Cloud Functions, anexos nem integrações externas.
+4. A importação é não destrutiva: não substitui demandas já editadas; a reimportação atualiza somente a projeção pública a partir dos dados internos.
+5. O painel anterior permanece acessível em desenvolvimento por `legacy/index.html`; a cópia e a planilha não são incluídas no build público.

@@ -1,29 +1,33 @@
 # 1. Pendências
 
-## 1.1 Antes da Fase 1
+## 1.1 Antes de usar o Firebase
 
-1. Validar com os responsáveis a mudança do campo de empenho de `Nº Empenho` para `Nota de Empenho` e decidir o nome canônico do campo.
-2. Confirmar quais planilhas são fontes oficiais, quem pode acessá-las e como os arquivos de usuários/unidades devem ser protegidos.
-3. Definir dicionários de dados, campos obrigatórios, formatos, estados e regras de validação para cada entidade.
-4. Confirmar que os KPIs e agrupamentos atuais devem ser mantidos durante a organização.
+1. Criar/selecionar o projeto Firebase de desenvolvimento e preencher `.env.local` sem comitar configurações privadas.
+2. Habilitar e-mail/senha, publicar as regras e criar uma conta de administrador por procedimento autorizado.
+3. Criar `perfisAcesso/{uid}` para a conta inicial e validar login, leitura, gravação e auditoria com o Emulator Suite.
+4. Validar backup e recuperação antes da primeira importação em qualquer projeto persistente.
 
-## 1.2 Antes de autenticação e autorização
+## 1.2 Antes de liberar outros perfis
 
-1. Definir responsáveis funcionais e técnicos.
-2. Validar perfis, hierarquia organizacional, situações de usuário e escopos de registros.
-3. Definir política de retenção, auditoria, anexos, classificação de dados e tratamento de erros.
-4. Aprovar as regras de acesso no backend e no Firestore; controles visuais não são suficientes.
+1. Confirmar a grafia e o significado das colunas `Óugão` e `Cpod. Ação`.
+2. Provisionar e validar `unidadesPermitidas` em cada perfil, incluindo a unidade própria e todas as diretorias/coordenações subordinadas autorizadas.
+3. Testar no Emulator Suite que perfis fora do escopo não criam, editam, movem ou desativam demandas.
+4. Completar e conferir a planilha de usuários: somente uma das 51 linhas não vazias contém nome, perfil e e-mail.
+5. Revisar a lista de campos em `demandasPublicas` com a área responsável antes de divulgar a rota pública.
 
-## 1.3 Antes de integração e migração
+## 1.3 Antes de ampliar a migração
 
-1. Obter documentação oficial, autorização e credenciais fora do repositório para cada integração real.
-2. Confirmar formatos de origem, estratégia de sincronização, idempotência e tratamento de divergências.
-3. Definir processo de importação com dry-run, relatório, confirmação e recuperação.
-4. Verificar a qualidade e semântica dos dados antes de migrar; esta fase examinou apenas estrutura e cabeçalhos.
+1. Validar se as 51 linhas parciais de usuários devem ser mantidas como cadastros ou se a planilha mistura unidades com pessoas.
+2. Confirmar regras de negócio, obrigatoriedade, categorias e estados para cada campo antes de bloquear salvamento.
+3. Confirmar política de reimportação: atualmente IDs existentes são preservados para não substituir alterações feitas no sistema.
+4. Validar a diferença entre `Nº Empenho` no painel legado e `Nota de Empenho` na planilha atual.
+5. Confirmar as situações e os campos de natureza, exigência legal e urgência com a área de negócio.
 
-## 1.4 Ferramentas e validação
+## 1.4 Funcionalidades ainda não implementadas
 
-1. Configurar Vite, Vitest, Firebase Emulator Suite e fluxos de lint/build em fase posterior.
-2. Criar testes de regressão para filtros, consolidações e exportação antes da modularização.
-3. Adotar renderização segura de dados externos ao substituir o uso atual de `innerHTML`.
-4. Definir pipeline e critérios de implantação; não há implantação configurada nesta fase.
+1. Preencher a hierarquia (**Unidade superior**) das unidades, pois a planilha importada não a define explicitamente, e então recalcular os escopos.
+2. Publicar as regras atualizadas (não publicadas ainda) e validar `unidadesPermitidas` gerado em cada perfil.
+3. Cloud Functions transacionais para alocações, reforços, anulações e saldo.
+3. Upload de anexos, Firebase Storage e integrações externas simuladas.
+4. Testes automatizados das regras com Firebase Emulator Suite (exige JDK 21); a consulta pública exporta somente CSV.
+5. Pipeline de implantação e estratégia de produção; nada foi publicado.

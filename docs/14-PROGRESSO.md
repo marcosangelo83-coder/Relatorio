@@ -2,39 +2,46 @@
 
 ## 1.1 Estado geral
 
-O trabalho foi reiniciado pela Fase 0 conforme solicitado. A Fase 0 foi concluída em 4 de dezembro de 2026, com inventário, inspeção estrutural das planilhas, análise do HTML/JavaScript, diagnóstico documentado e cópia de segurança local do painel legado.
+O trabalho foi reiniciado usando as quatro planilhas atuais como fontes de migração. A aplicação Vite modular agora inclui cadastros de demandas, orçamento, unidades, usuários, contratos e itens; relatórios anuais; escopo de edição por unidade; e consulta pública com exportação. A conexão a um projeto Firebase real e a importação dos dados ainda dependem de configuração e provisionamento administrativo.
 
 ## 1.2 Fases
 
 | Fase | Estado | Evidência / observação |
 |---|---|---|
-| 0 — Diagnóstico | Concluída | [Diagnóstico da Fase 0](./DIAGNOSTICO-FASE-0.md); backup em `legacy/`. |
-| 1 — Organização inicial | Não iniciada | Aguardando validação das pendências e decisão para iniciar a refatoração. |
-| 2 — Modularização | Não iniciada | Depende da organização inicial. |
-| 3 — Firebase | Não iniciada | Exige configuração por ambiente, emuladores e regras. |
-| 4–13 — Funcionalidades, integrações e testes | Não iniciadas | Conforme plano descrito na especificação do projeto. |
+| 0 — Diagnóstico | Concluída | [Diagnóstico da Fase 0](./DIAGNOSTICO-FASE-0.md); backup legado preservado. |
+| 1 — Organização inicial | Concluída | Vite, CSS separado, módulos, configuração Firebase e estrutura de testes criados. |
+| 2 — Modularização | MVP implementado | Cadastros genéricos para quatro planilhas e dois cadastros manuais, repositório Firestore e auditoria. |
+| 3 — Firebase | Código pronto; ambiente pendente | Regras incluem escopo de unidade e projeção pública; falta configurar projeto, provisionar perfis e validar em emulador. |
+| 4 — Autenticação | MVP implementado | Login por e-mail/senha com verificação de perfil ativo; sem cadastro público. |
+| Importação de planilhas | MVP implementado | Prévia local, validação de cabeçalhos e inclusão idempotente de linhas não vazias. |
+| 5–13 — Hierarquia, alocações, integrações e demais testes | Parcial | Edição por unidade e consulta pública estão no MVP; alocações e integrações continuam pendentes. |
 
-## 1.3 Arquivos criados nesta etapa
+## 1.3 Implementação desta etapa
 
-1. `docs/DIAGNOSTICO-FASE-0.md`
-2. `docs/01-VISAO-GERAL.md`
-3. `docs/03-ARQUITETURA.md`
-4. `docs/14-PROGRESSO.md`
-5. `docs/15-PENDENCIAS.md`
-6. `docs/adr/ADR-001-ARQUITETURA-MODULAR.md`
-7. `legacy/README.md`
-8. Cópias de `index.html`, `script.js` e `demandas.xlsx` em `legacy/`.
+1. Criados `package.json`, Vite, `.env.example`, configuração Firebase e regras Firestore.
+2. O painel oferece dashboard anual, CRUD de demandas, orçamento, unidades, usuários, contratos e itens, busca e desativação lógica.
+3. A tela de importação aceita os quatro arquivos atuais, mostra contagens e grava novos registros sem substituir edições existentes.
+4. Demandas exibem ID e ano, situação concluída, natureza, requisitos legais e dados de urgência.
+5. Usuários ativos consultam todas as demandas; as regras autorizam escrita apenas às unidades provisionadas em `unidadesPermitidas`.
+6. A consulta `/consulta-publica` é somente leitura, expõe uma projeção limitada e oferece exportação CSV.
+7. Os valores monetários persistidos são centavos inteiros; campos repetidos no Excel são diferenciados pela posição.
+8. O painel original e a cópia da planilha de demandas permanecem em `legacy/`.
+9. Documentados [modelo de dados](./04-MODELO-DADOS.md) e [regras de negócio](./05-REGRAS-NEGOCIO.md).
 
-## 1.4 Arquivos originais preservados
+## 1.4 Dados e limites
 
-Nenhum arquivo original foi editado nesta etapa. `demandas.xlsx` já estava marcado como modificado no Git ao reiniciar a análise; as outras planilhas de orçamento, unidades e usuários permanecem no local original e não foram copiadas nem alteradas.
+As quatro planilhas originais não foram alteradas. `demandas.xlsx` já estava modificado no Git antes desta etapa; as demais planilhas continuam não rastreadas e não foram adicionadas ao Git. A planilha de usuários contém 51 linhas não vazias, mas apenas uma linha com nome, perfil e e-mail preenchidos; os demais registros parciais são preservados para revisão. Nenhuma linha foi gravada no Firebase porque não há configuração ou autorização de projeto disponível.
 
 ## 1.5 Validação executada
 
-Foi feita inspeção estrutural dos quatro arquivos XLSX (nomes de planilhas, dimensões e cabeçalhos), inspeção de `index.html` e `script.js`, busca por estilos inline, scripts embutidos, manipuladores HTML e uso de `innerHTML`, além da verificação do estado do Git.
+1. `npm.cmd test` — 14 testes aprovados.
+2. `npm.cmd run build` — build concluído.
+3. `npm.cmd audit` — nenhuma vulnerabilidade reportada após atualização das dependências transitivas.
+4. Leitura de validação das quatro planilhas atuais — 60 demandas, 5 registros de orçamento, 51 unidades e 51 linhas do cadastro de usuários.
+5. Três fórmulas sem resultados calculados foram encontradas na planilha de orçamento e são preservadas como metadados de origem.
 
-Não há build, lint ou suíte de testes configurados para executar na Fase 0. Nenhuma refatoração ou integração foi iniciada.
+O build separa a leitura XLSX em um chunk próprio, ainda acima do limite de tamanho recomendado pelo Vite. A rota pública foi visualmente validada até a tela de configuração Firebase, pois não há projeto configurado. O Emulator Suite não iniciou porque o ambiente possui Java 8, abaixo do requisito do Firebase CLI (JDK 21); as regras precisam ser exercitadas em ambiente compatível.
 
 ## 1.6 Próxima ação
 
-Revisar [Pendências](./15-PENDENCIAS.md), especialmente a divergência do cabeçalho da nota de empenho e o tratamento de dados pessoais, antes de iniciar a Fase 1.
+Configurar o Firebase de desenvolvimento, provisionar o perfil `ADMINISTRADOR` e as listas `unidadesPermitidas`, validar as regras em um Emulator Suite com JDK 21 e importar as planilhas para gerar as projeções públicas.

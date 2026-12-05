@@ -10,7 +10,7 @@ O escopo-alvo inclui cadastro e acompanhamento de demandas por unidade, usuário
 
 ## 1.3 Estado atual
 
-O estado inicial está documentado em [Diagnóstico da Fase 0](./DIAGNOSTICO-FASE-0.md). Hoje há um painel HTML e JavaScript que lê a planilha `demandas.xlsx` no navegador, apresenta filtros e consolidações, e permite exportar os resultados filtrados. O sistema-alvo ainda não está implementado.
+O estado inicial está documentado em [Diagnóstico da Fase 0](./DIAGNOSTICO-FASE-0.md). O painel HTML/JavaScript original foi preservado em `legacy/`. A aplicação ativa é um MVP Vite com autenticação Firebase, coleções Firestore, cadastros CRUD administrativos e importação das quatro planilhas atuais. A configuração de um projeto Firebase real e a migração de dados ainda estão pendentes.
 
 ## 1.4 Fora do escopo desta etapa
 
