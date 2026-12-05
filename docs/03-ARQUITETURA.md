@@ -15,9 +15,11 @@ Valores dos registros são apresentados com `textContent` e controles DOM; conte
 
 ## 3. Persistência e acesso
 
-Firebase Authentication estabelece a sessão. Cloud Firestore mantém `demandas`, `orcamentos`, `unidades`, `usuarios`, `contratos`, `itensContrato`, `demandasPublicas`, `perfisAcesso` e `auditoria`. Credenciais e identificação do projeto são fornecidas pelo ambiente Vite; não há valores reais no repositório.
+Firebase Authentication estabelece a sessão. Cloud Firestore mantém `demandas`, `orcamentos` (cadastro legado importado), `limitesOrcamentarios`, `reservasOrcamentarias`, `vinculacoesFinanceiras`, `movimentacoesOrcamentarias`, `unidades`, `usuarios`, `contratos`, `itensContrato`, `demandasPublicas`, `perfisAcesso` e `auditoria`. Credenciais e identificação do projeto são fornecidas pelo ambiente Vite; não há valores reais no repositório.
 
-Perfis ativos consultam todas as demandas; operações de escrita são permitidas a `ADMINISTRADOR` ou a usuários cujo `unidadesPermitidas` contenha o nome exato da unidade da demanda. As regras do Firestore aplicam a mesma validação da interface. A rota pública lê apenas a projeção restrita `demandasPublicas`, com leitura limitada a registros ativos. Criação, edição, desativação e restauração gravam eventos de auditoria; exclusões físicas são bloqueadas. O perfil inicial e as listas de unidades autorizadas devem ser provisionados por processo administrativo controlado.
+Perfis ativos consultam todas as demandas; operações de escrita são permitidas a `ADMINISTRADOR` ou a usuários cujo `unidadesPermitidas` contenha o nome exato da unidade da demanda. As regras do Firestore aplicam a mesma validação da interface. A rota pública lê apenas a projeção restrita `demandasPublicas`, com leitura limitada a registros ativos. Criação, edição, desativação e restauração gravam eventos de auditoria; exclusões físicas são bloqueadas.
+
+O módulo financeiro usa coleções próprias para não migrar nem sobrescrever os documentos legados de `orcamentos`. Operações de limite, reserva, conversão, cancelamento e empenho usam transações Firestore e criam movimentações append-only; os totais calculados são alterados junto com a movimentação relacionada. A interface e as regras locais restringem esses documentos a perfis financeiros ativos e as regras exigem consistência entre saldo e evento. `ADMINISTRADOR` cadastra/ajusta limites; `ADMINISTRADOR` e `GESTOR` podem reservar, converter e registrar empenhos. `COORDENADOR` permanece sem acesso financeiro. Essa matriz preserva os perfis atuais e deve ser confirmada pela área responsável.
 
 ## 4. Importação
 
@@ -27,8 +29,8 @@ As planilhas não são incluídas no bundle. O cadastro de usuários importado p
 
 ## 5. Limites da versão inicial
 
-1. O projeto Firebase ainda requer configuração e provisionamento pelo responsável.
-2. A hierarquia não é inferida automaticamente: a administração deve incluir em `unidadesPermitidas` a unidade do usuário e seus descendentes autorizados.
-3. O sistema não implementa alocações transacionais, Cloud Functions, anexos nem integrações externas.
+1. O projeto Firebase ainda requer configuração, validação das regras no Emulator Suite e provisionamento pelo responsável; as regras desta etapa não foram publicadas.
+2. A hierarquia não é inferida automaticamente: a administração deve manter o campo `Unidade superior` e incluir em `unidadesPermitidas` a unidade do usuário e seus descendentes autorizados.
+3. O sistema não implementa Cloud Functions, anexos nem integração real com SIAFI.
 4. A importação é não destrutiva: não substitui demandas já editadas; a reimportação atualiza somente a projeção pública a partir dos dados internos.
 5. O painel anterior permanece acessível em desenvolvimento por `legacy/index.html`; a cópia e a planilha não são incluídas no build público.

@@ -9,7 +9,11 @@ Descrever as coleções iniciais do Firestore e o mapeamento posicional das plan
 | Coleção | Origem | Registros não vazios observados |
 |---|---|---:|
 | `demandas` | `demandas.xlsx`, aba `Export` | 60 |
-| `orcamentos` | `Cadastro de Orçamento.xlsx`, aba `Planilha1` | 5 |
+| `orcamentos` | `Cadastro de Orçamento.xlsx`, aba `Planilha1` (legado) | 5 |
+| `limitesOrcamentarios` | Cadastro financeiro manual | Conforme cadastro |
+| `reservasOrcamentarias` | Movimentações financeiras | Conforme operações |
+| `vinculacoesFinanceiras` | Conversões de reservas | Conforme operações |
+| `movimentacoesOrcamentarias` | Histórico append-only do módulo financeiro | Conforme operações |
 | `unidades` | `Cadastro de Unidades.xlsx`, aba `Estrutura` | 51 |
 | `usuarios` | `Cadastro de usuários.xlsx`, aba `Planilha1` | 51 |
 | `contratos` | Cadastro manual no sistema | Conforme cadastro |
@@ -71,6 +75,17 @@ Mapeia os seis campos por posição. Os dois cabeçalhos `Nível` são separados
 ### 1.4.6 Consulta pública
 
 `demandasPublicas/{id}` contém somente a projeção de leitura aberta: ID, ano, unidade, área, objeto, situação, natureza, valor estimado, urgência, prazo e indicador ativo. O Firestore não concede leitura pública da coleção interna `demandas` e permite consultar na projeção apenas documentos ativos; operações administrativas e alterações de demanda sincronizam a projeção. O relatório CSV usa somente essa projeção.
+
+### 1.4.7 Limites, reservas e vinculações financeiras
+
+Os documentos de `orcamentos` continuam representando os registros de origem da planilha e não são convertidos automaticamente. O novo módulo usa um envelope versionado com `campos`, situação, criador e datas próprios:
+
+- `limitesOrcamentarios`: exercício, unidade responsável, ação, PT, PTRES, fonte, PO, categoria econômica, observações e a lista de unidades atendidas derivada da hierarquia ativa. Armazena `orcamentoAtualizadoCentavos`, `orcamentoReservadoCentavos`, `valorVinculadoCentavos` e `valorEmpenhadoCentavos`; não grava um saldo disponível editável.
+- `reservasOrcamentarias`: limite, demanda e unidade da demanda, valor em centavos, justificativa e situação (`RESERVADA`, `VINCULADA` ou `CANCELADA`).
+- `vinculacoesFinanceiras`: reserva e demanda de origem, tipo (PI, Ordem de Serviço ou Empenho formal), identificador, valor vinculado e lista dos empenhos formais registrados.
+- `movimentacoesOrcamentarias`: eventos append-only com tipo, usuário, justificativa, valor, totais antes/depois e referências da operação.
+
+O saldo disponível é calculado como `orçamento atualizado - reservado - vinculado`. O empenhado é um subconjunto do valor vinculado e não é subtraído novamente. A conversão de reserva para vínculo transfere o valor entre as duas categorias sem alterar a disponibilidade. Cadastro/ajuste de limites, reservas, conversões, cancelamentos e empenhos são operações Firestore transacionais; a aplicação e as regras locais exigem a movimentação correspondente. Os campos financeiros calculados não fazem parte de formulários editáveis.
 
 ## 1.5 Identidade e alterações
 

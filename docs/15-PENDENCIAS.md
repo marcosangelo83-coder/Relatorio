@@ -31,3 +31,11 @@
 3. Upload de anexos, Firebase Storage e integrações externas simuladas.
 4. Testes automatizados das regras com Firebase Emulator Suite (exige JDK 21); a consulta pública exporta somente CSV.
 5. Pipeline de implantação e estratégia de produção; nada foi publicado.
+
+## 1.5 Antes de habilitar o módulo financeiro
+
+1. Validar `firestore.rules` com Firebase Emulator Suite usando JDK 21; nenhum dado real foi alterado e as regras não foram publicadas.
+2. Confirmar com a área de negócio a matriz de permissões adotada (`ADMINISTRADOR`/`GESTOR` para operações financeiras e sem acesso novo para `COORDENADOR`).
+3. Completar e conferir a hierarquia real em `unidades.unidadePai`; limites armazenam a lista de unidades descendentes atendidas no cadastro.
+4. Revisar a definição operacional de PI, Ordem de Serviço e Empenho, e a fórmula de saldo disponível antes de cadastrar limites reais.
+5. Definir política de estorno/reversão e integração SIAFI; hoje reservas podem ser canceladas e o histórico não é editável, mas vinculações empenhadas não têm fluxo de estorno.

@@ -42,6 +42,12 @@ As quatro planilhas originais não foram alteradas. `demandas.xlsx` já estava m
 
 O build separa a leitura XLSX em um chunk próprio, ainda acima do limite de tamanho recomendado pelo Vite. A rota pública foi visualmente validada até a tela de configuração Firebase, pois não há projeto configurado. O Emulator Suite não iniciou porque o ambiente possui Java 8, abaixo do requisito do Firebase CLI (JDK 21); as regras precisam ser exercitadas em ambiente compatível.
 
+## 1.7 Módulo financeiro
+
+Na branch `feature/orcamento-reservas-vinculacoes`, foi adicionada uma interface financeira com cadastro/ajuste controlado de limites, reservas associadas a demandas, conversão em PI/Ordem de Serviço/Empenho, registro de empenhos, relatório consolidado e histórico append-only. Os registros novos usam coleções separadas do `orcamentos` legado. O domínio, as transações Firestore e as regras locais cobrem hierarquia, autorização e cálculo de valores. O empenhado é tratado como subconjunto do valor vinculado.
+
+Validação desta implementação: `npm.cmd test` — 34 testes aprovados; `npm.cmd run build` — concluído. As regras ainda não foram executadas no Emulator Suite (Java disponível: 8) nem publicadas. Não houve alteração de dados Firebase, deploy ou push.
+
 ## 1.6 Próxima ação
 
 Configurar o Firebase de desenvolvimento, provisionar o perfil `ADMINISTRADOR` e as listas `unidadesPermitidas`, validar as regras em um Emulator Suite com JDK 21 e importar as planilhas para gerar as projeções públicas.

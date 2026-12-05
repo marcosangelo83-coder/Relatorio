@@ -68,7 +68,7 @@ export const SPREADSHEET_DATASETS = [
   {
     id: 'orcamentos',
     collection: 'orcamentos',
-    label: 'Orçamento',
+    label: 'Orçamentos de origem (planilha)',
     sourceFile: 'Cadastro de Orçamento.xlsx',
     sourceSheet: 'Planilha1',
     fields: [

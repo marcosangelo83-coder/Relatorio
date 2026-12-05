@@ -12,6 +12,7 @@ import {
   watchSession
 } from './services/auth-service.js';
 import { createRecordsRepository } from './services/records-repository.js';
+import { createFinancialBudgetService } from './services/financial-budget.js';
 import { createAccessProfilesService } from './services/access-profiles.js';
 import { validateBudgetLink } from './services/budget-link.js';
 import { buildLookups, unitSiglas } from './services/lookups.js';
@@ -50,6 +51,11 @@ import {
   renderProfilesPage
 } from './views/profiles-view.js';
 import { renderShell } from './views/shell-view.js';
+import {
+  budgetFormValues,
+  openBudgetDialog,
+  renderBudgetPage
+} from './views/budget-view.js';
 
 const root = document.querySelector('#app');
 const state = {
@@ -57,6 +63,8 @@ const state = {
   db: null,
   firebaseConfig: null,
   repository: null,
+  financialBudget: null,
+  financialData: null,
   accessProfiles: null,
   profileRecords: [],
   budgetRecords: [],
@@ -103,6 +111,33 @@ async function renderPage() {
       state.message,
       () => state.page === 'perfis'
     );
+    return;
+  }
+  if (state.page === 'gestao-orcamentaria') {
+    if (!canManageBudget(state.profile)) return;
+    state.financialData = null;
+    try {
+      const [demands, units] = await Promise.all([
+        state.repository.list(getDataset('demandas')),
+        isAdministrator(state.profile) ? state.repository.list(getDataset('unidades')) : []
+      ]);
+      const financialData = await renderBudgetPage(
+        content,
+        state.financialBudget,
+        state.profile,
+        demands,
+        units,
+        state.message,
+        () => state.page === 'gestao-orcamentaria'
+      );
+      if (state.page === 'gestao-orcamentaria' && financialData) {
+        state.financialData = { ...financialData, demands, units };
+      }
+    } catch (error) {
+      const notice = content.querySelector('[data-notice]');
+      content.replaceChildren(notice);
+      showNotice(`Não foi possível carregar os dados do módulo orçamentário: ${error.message}`, 'error');
+    }
     return;
   }
 
@@ -272,6 +307,34 @@ async function handleClick(event) {
     renderAuthenticatedApp();
     return;
   }
+  if (action === 'budget-new-limit') {
+    if (!isAdministrator(state.profile)) return;
+    try {
+      const units = await state.repository.list(getDataset('unidades'));
+      openBudgetDialog(root, action, null, { units });
+    } catch (error) {
+      showNotice(`Não foi possível carregar as unidades: ${error.message}`, 'error');
+    }
+    return;
+  }
+  if (action === 'budget-adjust') {
+    if (!isAdministrator(state.profile)) return;
+    const record = state.financialData?.limits.find((item) => item.id === button.dataset.limit);
+    if (record) openBudgetDialog(root, action, record);
+    return;
+  }
+  if (['budget-reserve', 'budget-convert', 'budget-commitment', 'budget-release'].includes(action)) {
+    if (!canManageBudget(state.profile)) return;
+    const data = state.financialData;
+    if (!data) return;
+    const record = action === 'budget-reserve'
+      ? data.limits.find((item) => item.id === button.dataset.limit)
+      : action === 'budget-convert' || action === 'budget-release'
+        ? data.reservations.find((item) => item.id === button.dataset.reservation)
+        : data.linkages.find((item) => item.id === button.dataset.linkage);
+    if (record) openBudgetDialog(root, action, record, { limits: data.limits, demands: data.demands });
+    return;
+  }
   if (action === 'sign-out') {
     state.message = '';
     try {
@@ -373,6 +436,79 @@ async function handleClick(event) {
 
 async function handleSubmit(event) {
   const form = event.target;
+  if (form.matches('.finance-form')) {
+    event.preventDefault();
+    const action = form.dataset.financeAction;
+    const submit = form.querySelector('[type="submit"]');
+    const errorOutput = form.querySelector('[data-form-error]');
+    submit.disabled = true;
+    errorOutput.textContent = '';
+    try {
+      const values = budgetFormValues(form);
+      if (action === 'budget-new-limit') {
+        if (!isAdministrator(state.profile)) throw new Error('Apenas ADMINISTRADOR pode cadastrar limites.');
+        await state.financialBudget.createLimit(
+          values,
+          values.valorInicial,
+          state.financialData?.units ?? await state.repository.list(getDataset('unidades')),
+          state.user.uid
+        );
+        state.message = 'Limite orçamentário cadastrado.';
+      } else if (action === 'budget-adjust') {
+        if (!isAdministrator(state.profile)) throw new Error('Apenas ADMINISTRADOR pode movimentar limites.');
+        await state.financialBudget.adjustLimit(
+          form.dataset.limit,
+          values.valorMovimentacao,
+          values.justificativa,
+          state.user.uid
+        );
+        state.message = 'Movimentação do limite registrada.';
+      } else if (action === 'budget-reserve') {
+        if (!canManageBudget(state.profile)) throw new Error('Seu perfil não pode reservar orçamento.');
+        await state.financialBudget.reserveBudget({
+          limitId: form.dataset.limit,
+          demandId: values.demandaId,
+          amount: values.valor,
+          justification: values.justificativa
+        }, state.user.uid);
+        state.message = 'Reserva orçamentária registrada.';
+      } else if (action === 'budget-convert') {
+        if (!canManageBudget(state.profile)) throw new Error('Seu perfil não pode criar vinculações financeiras.');
+        await state.financialBudget.convertReservation(
+          form.dataset.reservation,
+          values.tipo,
+          values.identificador,
+          state.user.uid
+        );
+        state.message = 'Reserva convertida em vinculação financeira.';
+      } else if (action === 'budget-commitment') {
+        if (!canManageBudget(state.profile)) throw new Error('Seu perfil não pode registrar empenhos.');
+        await state.financialBudget.recordCommitment(
+          form.dataset.linkage,
+          values.valor,
+          values.identificador,
+          state.user.uid
+        );
+        state.message = 'Empenho formal registrado.';
+      } else if (action === 'budget-release') {
+        if (!canManageBudget(state.profile)) throw new Error('Seu perfil não pode cancelar reservas.');
+        await state.financialBudget.releaseReservation(
+          form.dataset.reservation,
+          values.justificativa,
+          state.user.uid
+        );
+        state.message = 'Reserva cancelada e saldo liberado.';
+      } else {
+        throw new Error('Operação orçamentária desconhecida.');
+      }
+      form.closest('dialog').close();
+      await renderPage();
+    } catch (error) {
+      errorOutput.textContent = error.message;
+      submit.disabled = false;
+    }
+    return;
+  }
   if (form.matches('.login-form:not(.password-change-form)')) {
     event.preventDefault();
     const data = new FormData(form);
@@ -520,10 +656,12 @@ async function start() {
   state.db = db;
   state.firebaseConfig = app.options;
   state.repository = createRecordsRepository(db);
+  state.financialBudget = createFinancialBudgetService(db);
   state.accessProfiles = createAccessProfilesService(db);
   watchSession(auth, async (user) => {
     state.user = user;
     state.profile = null;
+    state.financialData = null;
     if (!user) {
       renderLogin(root, state.message);
       return;

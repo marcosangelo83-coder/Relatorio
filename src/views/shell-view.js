@@ -1,5 +1,6 @@
 import { DATASETS } from '../config/datasets.js';
 import { actionButton, element } from '../components/dom.js';
+import { canManageBudget } from '../services/demand-permissions.js';
 
 export function renderShell(root, user, profile, page) {
   root.replaceChildren();
@@ -25,6 +26,7 @@ export function renderShell(root, user, profile, page) {
   const pageItems = [
     { id: 'dashboard', label: 'Visão geral' },
     { id: 'demandas', label: 'Demandas' },
+    ...(canManageBudget(profile) ? [{ id: 'gestao-orcamentaria', label: 'Orçamento' }] : []),
     ...(isAdministrator
       ? DATASETS
         .filter((dataset) => !['demandas', 'itensContrato'].includes(dataset.id))

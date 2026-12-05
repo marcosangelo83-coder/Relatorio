@@ -55,9 +55,15 @@ A importação usa nome da planilha, aba e número da linha como identificador d
 
 A rota `/consulta-publica` é acessível sem login e permite filtrar e exportar CSV em modo somente leitura. Ela consulta exclusivamente `demandasPublicas`, uma projeção sincronizada pelo sistema que contém apenas ID, ano, unidade, área, objeto, situação, natureza, valor estimado, urgência e prazo. Justificativas, e-mails, notas internas e demais campos completos não são lidos nem exportados por essa tela. Ao reimportar as planilhas de demandas, registros já existentes também têm sua projeção sincronizada sem sobrescrever o cadastro interno.
 
+## Orçamento, reservas e vinculações
+
+O menu **Orçamento** usa coleções separadas para limites, reservas, vinculações financeiras e movimentações; o cadastro de `orcamentos` importado da planilha permanece preservado como origem legada. O disponível é calculado em centavos como limite atualizado menos reservas em aberto e valores vinculados; empenhos são uma parcela do vinculado. `ADMINISTRADOR` cadastra/ajusta limites e `ADMINISTRADOR`/`GESTOR` executam reservas, conversões e registros de empenho. A unidade da demanda deve estar na hierarquia atendida pelo limite.
+
+As transações e as regras correspondentes estão apenas no código local desta branch. Não houve gravação em dados reais, publicação de regras, deploy ou push; valide `firestore.rules` com o Emulator Suite e confirme a matriz de permissões antes de habilitar o módulo em qualquer projeto Firebase.
+
 ## Acesso e segurança
 
-`ADMINISTRADOR` pode gerenciar todos os cadastros. Perfis ativos com `unidadesPermitidas` podem consultar todas as demandas, mas criar, alterar e desativar somente demandas cuja unidade esteja exatamente na lista provisionada. As regras do Firestore repetem a validação, portanto a restrição não depende apenas da interface. Orçamento, unidades, usuários, contratos e itens permanecem restritos ao administrador.
+`ADMINISTRADOR` pode gerenciar todos os cadastros. Perfis ativos com `unidadesPermitidas` podem consultar todas as demandas, mas criar, alterar e desativar somente demandas cuja unidade esteja exatamente na lista provisionada. As regras do Firestore repetem a validação, portanto a restrição não depende apenas da interface. Cadastros de apoio e orçamento legado permanecem restritos ao administrador, com leitura do orçamento legado para `GESTOR`; o novo ledger financeiro também é acessível a `GESTOR`, conforme descrito acima.
 
 O painel legado e sua planilha ficam fora do build de Hosting para não publicar os dados-fonte. Eles podem ser abertos no servidor de desenvolvimento pelo link **Abrir painel legado**.
 
