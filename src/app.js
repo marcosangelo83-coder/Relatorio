@@ -1,0 +1,554 @@
+import './styles/main.css';
+import { createFirebaseServices } from './config/firebase.js';
+import { getDataset } from './config/datasets.js';
+import {
+  completeFirstPasswordChange,
+  createAuthAccount,
+  getActiveProfile,
+  requestPasswordReset,
+  signIn,
+  signOutUser,
+  validateNewPassword,
+  watchSession
+} from './services/auth-service.js';
+import { createRecordsRepository } from './services/records-repository.js';
+import { createAccessProfilesService } from './services/access-profiles.js';
+import { validateBudgetLink } from './services/budget-link.js';
+import { buildLookups, unitSiglas } from './services/lookups.js';
+import {
+  buildContractCatalog,
+  contractItemPayload,
+  contractPayload,
+  findMissingRegistry
+} from './services/contract-catalog.js';
+import {
+  BUDGET_FIELD_KEYS,
+  allowedUnitNames,
+  canCreateDemand,
+  canManageBudget,
+  canManageDemand,
+  isAdministrator
+} from './services/demand-permissions.js';
+import { actionButton, element, updateNotice } from './components/dom.js';
+import { renderLogin, renderPasswordChange, renderSetup } from './views/auth-view.js';
+import { renderDashboard } from './views/dashboard-view.js';
+import { renderImportPage } from './views/import-view.js';
+import { listPublicDemands } from './services/public-demands.js';
+import { renderPublicConsultation, renderPublicError } from './views/public-view.js';
+import {
+  budgetLabel,
+  openRecordDialog,
+  setContractLabels,
+  renderDatasetPage,
+  renderFilteredRecords,
+  setBudgetLabels,
+  valuesFromForm
+} from './views/records-view.js';
+import {
+  openProfileDialog,
+  profileValuesFromForm,
+  renderProfilesPage
+} from './views/profiles-view.js';
+import { renderShell } from './views/shell-view.js';
+
+const root = document.querySelector('#app');
+const state = {
+  auth: null,
+  db: null,
+  firebaseConfig: null,
+  repository: null,
+  accessProfiles: null,
+  profileRecords: [],
+  budgetRecords: [],
+  contractRecords: [],
+  contractCatalog: null,
+  user: null,
+  profile: null,
+  page: 'dashboard',
+  records: [],
+  preview: [],
+  message: ''
+};
+
+function showNotice(message, kind = 'info') {
+  state.message = message;
+  updateNotice(root, message, kind);
+}
+
+/** Renderiza a página atual; as views verificam navegação durante leituras assíncronas. */
+async function renderPage() {
+  if (!state.user || !state.profile) return;
+  const content = root.querySelector('#page-content');
+  if (!content) return;
+
+  if (state.page === 'dashboard') {
+    await renderDashboard(
+      content,
+      state.repository,
+      state.profile,
+      state.message,
+      () => state.page === 'dashboard'
+    );
+    return;
+  }
+  if (state.page === 'importacao') {
+    renderImportPage(content, state.preview, state.profile, state.message);
+    return;
+  }
+  if (state.page === 'perfis') {
+    if (!isAdministrator(state.profile)) return;
+    state.profileRecords = await renderProfilesPage(
+      content,
+      state.accessProfiles,
+      state.message,
+      () => state.page === 'perfis'
+    );
+    return;
+  }
+
+  const dataset = getDataset(state.page);
+  if (!dataset) return;
+  if (dataset.id === 'demandas') await loadBudgetRecords();
+  const inContracts = ['contratos', 'itensContrato'].includes(dataset.id);
+  if (inContracts) {
+    await loadContractCatalog();
+    setContractLabels(state.contractRecords);
+  }
+  const permissions = {
+    canCreate: isAdministrator(state.profile)
+      || (dataset.id === 'demandas' && canCreateDemand(state.profile)),
+    canEditRecord: (record) => isAdministrator(state.profile)
+      || (dataset.id === 'demandas' && canManageDemand(state.profile, record)),
+    allowedUnits: isAdministrator(state.profile) ? null : allowedUnitNames(state.profile)
+  };
+  const records = await renderDatasetPage(
+    content,
+    dataset,
+    state.repository,
+    state.profile,
+    state.message,
+    () => state.page === dataset.id,
+    permissions
+  );
+  if (state.page === dataset.id) state.records = records;
+  if (inContracts && state.page === dataset.id) {
+    const tabs = element('div', 'toolbar');
+    for (const id of ['contratos', 'itensContrato']) {
+      const tab = actionButton(
+        getDataset(id).label,
+        'navigate',
+        `button ${id === dataset.id ? 'button-primary' : 'button-secondary'}`
+      );
+      tab.dataset.page = id;
+      tabs.append(tab);
+    }
+    content.querySelector('.page-heading')?.before(tabs);
+  }
+}
+
+/** Lista as siglas das unidades cadastradas para os campos de seleção de unidade. */
+async function loadUnitSiglas() {
+  try {
+    return unitSiglas(await state.repository.list(getDataset('unidades')));
+  } catch {
+    return [];
+  }
+}
+
+/** Carrega contratos e itens cadastrados para os seletores da demanda. */
+async function loadContractCatalog() {
+  try {
+    const [contracts, items] = await Promise.all([
+      state.repository.list(getDataset('contratos')),
+      state.repository.list(getDataset('itensContrato'))
+    ]);
+    state.contractRecords = contracts;
+    state.contractCatalog = buildContractCatalog(contracts, items);
+  } catch {
+    state.contractRecords = [];
+    state.contractCatalog = buildContractCatalog();
+  }
+}
+
+/** Cadastra contrato e item informados na demanda que ainda não constam do cadastro. */
+async function registerMissingContracts(values) {
+  const missing = findMissingRegistry(values, state.contractCatalog ?? buildContractCatalog());
+  if (!missing.contract && !missing.item) return;
+  const contractsDataset = getDataset('contratos');
+  let contractId = state.contractCatalog?.contracts.find((item) => item.name === values.contratacao)?.id;
+  if (missing.contract) {
+    contractId = await state.repository.save(
+      contractsDataset,
+      contractPayload(missing.contract, values.unidade),
+      state.user.uid
+    );
+  }
+  if (missing.item && contractId) {
+    await state.repository.save(
+      getDataset('itensContrato'),
+      contractItemPayload(contractId, missing.item),
+      state.user.uid
+    );
+  }
+}
+
+/** Carrega os orçamentos para vínculo; perfis sem leitura apenas não veem a lista. */
+async function loadBudgetRecords() {
+  try {
+    const records = await state.repository.list(getDataset('orcamentos'));
+    state.budgetRecords = records.filter((record) => record.ativo !== false);
+  } catch {
+    state.budgetRecords = [];
+  }
+  setBudgetLabels(state.budgetRecords);
+}
+
+function renderAuthenticatedApp() {
+  const content = renderShell(root, state.user, state.profile, state.page);
+  if (content) void renderPage();
+}
+
+function renderRecords() {
+  const dataset = getDataset(state.page);
+  const host = root.querySelector('.table-host');
+  if (!dataset || !host) return;
+  const query = root.querySelector('[data-action="search-records"]')?.value || '';
+  const includeInactive = root.querySelector('[data-action="show-inactive"]')?.checked || false;
+  renderFilteredRecords(
+    host,
+    dataset,
+    state.records,
+    query,
+    includeInactive,
+    (record) => isAdministrator(state.profile)
+      || (dataset.id === 'demandas' && canManageDemand(state.profile, record))
+  );
+}
+
+async function selectWorkbooks(input) {
+  try {
+    const { parseWorkbookFiles } = await import('./services/spreadsheet-importer.js');
+    const parsed = await parseWorkbookFiles(Array.from(input.files || []));
+    state.preview = parsed;
+    state.page = 'importacao';
+    state.message = 'Prévia pronta. Revise as contagens antes de importar.';
+    renderAuthenticatedApp();
+  } catch (error) {
+    showNotice(error.message, 'error');
+  } finally {
+    input.value = '';
+  }
+}
+
+async function runImport() {
+  if (state.profile?.perfil !== 'ADMINISTRADOR') {
+    showNotice('Apenas ADMINISTRADOR pode importar planilhas.', 'error');
+    return;
+  }
+  try {
+    const results = [];
+    for (const item of state.preview) {
+      results.push(await state.repository.importNewRecords(item.dataset, item.records, state.user.uid));
+    }
+    const inserted = results.reduce((sum, result) => sum + result.imported, 0);
+    const skipped = results.reduce((sum, result) => sum + result.skipped, 0);
+    state.preview = [];
+    state.page = 'dashboard';
+    state.message = `Importação concluída: ${inserted} novos registros; ${skipped} existentes ignorados.`;
+    renderAuthenticatedApp();
+  } catch (error) {
+    showNotice(`A importação foi interrompida: ${error.message}`, 'error');
+  }
+}
+
+async function handleClick(event) {
+  const button = event.target.closest('[data-action]');
+  if (!button) return;
+  const { action, dataset: datasetId, record: recordId, page } = button.dataset;
+
+  if (action === 'navigate') {
+    state.page = page;
+    state.message = '';
+    renderAuthenticatedApp();
+    return;
+  }
+  if (action === 'sign-out') {
+    state.message = '';
+    try {
+      await signOutUser(state.auth);
+    } catch (error) {
+      showNotice(`Não foi possível encerrar a sessão: ${error.message}`, 'error');
+    }
+    return;
+  }
+  if (action === 'forgot-password') {
+    const form = button.closest('form');
+    const output = form.querySelector('[role="alert"]');
+    try {
+      await requestPasswordReset(state.auth, form.elements.email.value);
+      output.textContent = 'Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha.';
+    } catch (error) {
+      output.textContent = error.message;
+    }
+    return;
+  }
+  if (action === 'close-dialog') {
+    button.closest('dialog')?.close();
+    return;
+  }
+  if (action === 'new-record' || action === 'edit-record') {
+    const dataset = getDataset(datasetId);
+    const record = action === 'edit-record'
+      ? state.records.find((item) => item.id === recordId)
+      : null;
+    const allowed = dataset && (
+      dataset.id === 'demandas'
+        ? recordId
+          ? canManageDemand(state.profile, record)
+          : canCreateDemand(state.profile)
+        : isAdministrator(state.profile)
+    );
+    if (!allowed || (action === 'edit-record' && !record)) {
+      showNotice('Seu perfil não pode alterar esta demanda/unidade.', 'error');
+      return;
+    }
+    if (['demandas', 'itensContrato'].includes(dataset.id)) await loadContractCatalog();
+    const units = isAdministrator(state.profile) ? await loadUnitSiglas() : [];
+    openRecordDialog(root, dataset, record, {
+      lookups: buildLookups(dataset, state.records, { budgetRecords: state.budgetRecords, units }),
+      contractCatalog: ['demandas', 'itensContrato'].includes(dataset.id) ? state.contractCatalog : null,
+      allowedUnits: isAdministrator(state.profile) ? null : allowedUnitNames(state.profile),
+      budgetOptions: state.budgetRecords.map((item) => [item.id, budgetLabel(item)]),
+      readOnlyKeys: dataset.id === 'demandas' && !canManageBudget(state.profile)
+        ? BUDGET_FIELD_KEYS
+        : []
+    });
+    return;
+  }
+  if (action === 'new-profile' || action === 'edit-profile') {
+    if (!isAdministrator(state.profile)) return;
+    openProfileDialog(
+      root,
+      action === 'edit-profile' ? state.profileRecords.find((item) => item.id === recordId) : null,
+      await loadUnitSiglas()
+    );
+    return;
+  }
+  if (action === 'recalculate-scopes') {
+    if (!isAdministrator(state.profile)) return;
+    try {
+      const units = await state.repository.list(getDataset('unidades'));
+      const updated = await state.accessProfiles.recalculateScopes(units, state.user.uid);
+      state.message = `Escopos recalculados: ${updated} perfil(is) atualizado(s).`;
+      await renderPage();
+    } catch (error) {
+      showNotice(`Não foi possível recalcular os escopos: ${error.message}`, 'error');
+    }
+    return;
+  }
+  if (action === 'toggle-record') {
+    const dataset = getDataset(datasetId);
+    const record = state.records.find((item) => item.id === recordId);
+    if (!dataset || !record) return;
+    if (!(dataset.id === 'demandas'
+      ? canManageDemand(state.profile, record)
+      : isAdministrator(state.profile))) {
+      showNotice('Seu perfil não pode alterar esta demanda/unidade.', 'error');
+      return;
+    }
+    const activate = record.ativo === false;
+    const prompt = activate ? 'Restaurar este cadastro?' : 'Desativar este cadastro?';
+    if (!window.confirm(prompt)) return;
+    try {
+      await state.repository.setActive(dataset, record, activate, state.user.uid);
+      state.message = activate ? 'Cadastro restaurado.' : 'Cadastro desativado.';
+      await renderPage();
+    } catch (error) {
+      showNotice(`Não foi possível atualizar o cadastro: ${error.message}`, 'error');
+    }
+    return;
+  }
+  if (action === 'run-import') await runImport();
+}
+
+async function handleSubmit(event) {
+  const form = event.target;
+  if (form.matches('.login-form:not(.password-change-form)')) {
+    event.preventDefault();
+    const data = new FormData(form);
+    const submit = form.querySelector('[type="submit"]');
+    submit.disabled = true;
+    try {
+      await signIn(state.auth, data.get('email'), data.get('password'));
+    } catch (error) {
+      form.querySelector('[role="alert"]').textContent = error.message;
+      submit.disabled = false;
+    }
+    return;
+  }
+  if (form.matches('.password-change-form')) {
+    event.preventDefault();
+    const data = new FormData(form);
+    const output = form.querySelector('[role="alert"]');
+    const submit = form.querySelector('[type="submit"]');
+    submit.disabled = true;
+    try {
+      if (data.get('newPassword') !== data.get('confirmPassword')) {
+        throw new Error('A confirmação não confere com a nova senha.');
+      }
+      await completeFirstPasswordChange(
+        state.auth,
+        state.db,
+        data.get('currentPassword'),
+        data.get('newPassword')
+      );
+      state.profile = { ...state.profile, precisaTrocarSenha: false };
+      state.page = 'dashboard';
+      state.message = 'Senha atualizada com sucesso.';
+      renderAuthenticatedApp();
+    } catch (error) {
+      output.textContent = error.message;
+      submit.disabled = false;
+    }
+    return;
+  }
+  if (form.matches('.profile-form')) {
+    event.preventDefault();
+    if (!isAdministrator(state.profile)) return;
+    const submit = form.querySelector('[type="submit"]');
+    const errorOutput = form.querySelector('[data-form-error]');
+    submit.disabled = true;
+    errorOutput.textContent = '';
+    try {
+      const units = await state.repository.list(getDataset('unidades'));
+      const values = profileValuesFromForm(form);
+      if (!String(values.uid).trim()) {
+        const email = String(values.email).trim();
+        if (!email) throw new Error('Informe o e-mail para criar a conta.');
+        validateNewPassword(values.senhaInicial);
+        values.uid = await createAuthAccount(state.firebaseConfig, email, values.senhaInicial);
+        values.precisaTrocarSenha = true;
+      }
+      await state.accessProfiles.save(values, units, state.user.uid);
+      form.closest('dialog').close();
+      state.message = 'Perfil de acesso salvo.';
+      await renderPage();
+    } catch (error) {
+      errorOutput.textContent = error.message;
+      submit.disabled = false;
+    }
+    return;
+  }
+  if (!form.matches('.record-form')) return;
+  event.preventDefault();
+  const dataset = getDataset(form.dataset.dataset);
+  if (!dataset) return;
+  const recordId = form.dataset.record || null;
+  const currentRecord = recordId
+    ? state.records.find((record) => record.id === recordId)
+    : null;
+  const allowed = dataset.id === 'demandas'
+    ? recordId
+      ? canManageDemand(state.profile, currentRecord)
+      : canCreateDemand(state.profile)
+    : isAdministrator(state.profile);
+  if (!allowed || (recordId && !currentRecord)) {
+    showNotice('Seu perfil não pode alterar esta demanda/unidade.', 'error');
+    form.closest('dialog')?.close();
+    return;
+  }
+  const submit = form.querySelector('[type="submit"]');
+  const errorOutput = form.querySelector('[data-form-error]');
+  submit.disabled = true;
+  errorOutput.textContent = '';
+  try {
+    const values = valuesFromForm(form, dataset);
+    if (dataset.id === 'demandas' && !canManageBudget(state.profile)) {
+      // Campos desabilitados não vêm do formulário; preserva o valor atual.
+      for (const key of BUDGET_FIELD_KEYS) {
+        values[key] = currentRecord?.campos?.[key] ?? (key === 'valorEmpenhadoCentavos' ? null : '');
+      }
+    }
+    const linkError = dataset.id === 'demandas' ? validateBudgetLink(values) : null;
+    if (linkError) throw new Error(linkError);
+    if (dataset.id === 'demandas') await registerMissingContracts(values);
+    await state.repository.save(dataset, values, state.user.uid, recordId || undefined);
+    form.closest('dialog').close();
+    state.message = 'Cadastro salvo.';
+    await renderPage();
+  } catch (error) {
+    errorOutput.textContent = error.message;
+    submit.disabled = false;
+  }
+}
+
+root.addEventListener('click', (event) => void handleClick(event));
+root.addEventListener('submit', (event) => void handleSubmit(event));
+root.addEventListener('input', (event) => {
+  if (event.target.matches('[data-action="search-records"]')) renderRecords();
+});
+root.addEventListener('change', (event) => {
+  if (event.target.matches('[data-action="select-workbooks"]')) {
+    void selectWorkbooks(event.target);
+  } else if (event.target.matches('[data-action="show-inactive"]')) {
+    renderRecords();
+  }
+});
+
+async function start() {
+  if (window.location.pathname.replace(/\/$/, '') === '/consulta-publica') {
+    try {
+      const { db } = createFirebaseServices();
+      const publicRecords = await listPublicDemands(db);
+      renderPublicConsultation(root, publicRecords);
+    } catch (error) {
+      renderPublicError(root, error.message);
+    }
+    return;
+  }
+
+  let services;
+  try {
+    services = createFirebaseServices();
+  } catch (error) {
+    renderSetup(root, error);
+    return;
+  }
+
+  const { app, auth, db } = services;
+  state.auth = auth;
+  state.db = db;
+  state.firebaseConfig = app.options;
+  state.repository = createRecordsRepository(db);
+  state.accessProfiles = createAccessProfilesService(db);
+  watchSession(auth, async (user) => {
+    state.user = user;
+    state.profile = null;
+    if (!user) {
+      renderLogin(root, state.message);
+      return;
+    }
+    try {
+      state.profile = await getActiveProfile(db, user);
+      if (!state.profile) throw new Error('Esta conta não possui um perfil ativo no sistema.');
+      if (state.profile.precisaTrocarSenha === true) {
+        renderPasswordChange(root, user.email);
+        return;
+      }
+      state.page = 'dashboard';
+      state.message = '';
+      renderAuthenticatedApp();
+    } catch (error) {
+      state.message = error.message;
+      renderLogin(root, error.message);
+      try {
+        await signOutUser(auth);
+      } catch (signOutError) {
+        state.message = `${error.message} Não foi possível encerrar a sessão: ${signOutError.message}`;
+        renderLogin(root, state.message);
+      }
+    }
+  });
+}
+
+void start();
